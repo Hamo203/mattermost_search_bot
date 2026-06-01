@@ -2,6 +2,8 @@ import requests
 import os
 import config
 from flask import Flask, request, jsonify
+import time
+
 
 app = Flask(__name__)
 
@@ -19,6 +21,24 @@ def search_posts():
     # form からキーワードを取得
     keyword = request.form.get("text", "")
     channel_id = request.form.get("channel_id", "")
+
+    # 親投稿を作成して、検索ワードを投稿
+    parent_res = requests.post(
+        f"{base_url}/api/v4/posts",
+        headers={  
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            },        
+        json={
+            "channel_id": channel_id,
+            "message": f"検索ワード: {keyword}"
+            }
+        )
+    
+    parent_post = parent_res.json()
+    parent_id = parent_post["id"]
+
+    #time.sleep(10)# デバッグ用の遅延
 
     url = f"{base_url}/api/v4/teams/{team_id}/posts/search"
 
@@ -52,21 +72,6 @@ def search_posts():
         url = f"{base_url}/{team_name}/pl/{post_id}"
         urls.append(url)
     
-    # 親投稿を作成して、検索ワードを投稿
-    parent_res = requests.post(
-        f"{base_url}/api/v4/posts",
-        headers={  
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            },        
-        json={
-            "channel_id": channel_id,
-            "message": f"検索ワード: {keyword}"
-            }
-        )
-    
-    parent_post = parent_res.json()
-    parent_id = parent_post["id"]
 
     for u in urls:
         # 子投稿を作成して、検索結果の URL を投稿
