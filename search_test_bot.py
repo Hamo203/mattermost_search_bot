@@ -1,7 +1,11 @@
 import requests
 import os
 import config
+from flask import Flask, request, jsonify
 
+app = Flask(__name__)
+
+# 環境変数から設定を読み込む
 token = config.TOKEN
 base_url = config.BASE_URL
 team_id = config.TEAM_ID
@@ -9,9 +13,16 @@ team_name = config.TEAM_NAME
 channel_id = config.CHANNEL_ID
 topic_name = config.TOPIC_NAME
 
-def search_posts(terms, per_page=10):
+
+@app.route("/search", methods=["POST"])
+def search_posts():
+    # form からキーワードを取得
+    keyword = request.form.get("text", "")
+    channel_id = request.form.get("channel_id", "")
+
     url = f"{base_url}/api/v4/teams/{team_id}/posts/search"
 
+    # Mattermost API に検索リクエストを送信
     res = requests.post(
         url,
         headers={
@@ -19,58 +30,63 @@ def search_posts(terms, per_page=10):
             "Content-Type": "application/json",
         },
         json={
-            "terms": terms,
+            "terms": keyword,
             "is_or_search": False,
-            "per_page": per_page,
+            "per_page": 10,
         }
     )
 
     print("SEARCH STATUS:", res.status_code)
 
     if res.status_code != 200:
-        print(res.text)
-        return []
+        return jsonify({"text": "検索失敗"})
 
     data = res.json()
     posts = data.get("posts", {})
     order = data.get("order", [])
 
-    return [posts[pid] for pid in order]
-
-def repost(urls):
-    message = " 検索結果\n\n" + "\n".join(f"• {u}" for u in urls)
-
-    res = requests.post(
-        f"{base_url}/api/v4/posts",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "channel_id": channel_id,
-            "message": message
-        }
-    )
-
-    print("REPOST STATUS:", res.status_code)
-    print(res.text)
-
-def main():
-    keyword = "crontest"  
-    terms = f"{keyword} in:{topic_name}"
-
-    posts = search_posts(terms)
-
     urls = []
-    for post in posts:
+    for pid in order:
+        post = posts[pid]
         post_id = post["id"]
         url = f"{base_url}/{team_name}/pl/{post_id}"
         urls.append(url)
+    
+    # 親投稿を作成して、検索ワードを投稿
+    parent_res = requests.post(
+        f"{base_url}/api/v4/posts",
+        headers={  
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            },        
+        json={
+            "channel_id": channel_id,
+            "message": f"検索ワード: {keyword}"
+            }
+        )
+    
+    parent_post = parent_res.json()
+    parent_id = parent_post["id"]
 
-    if urls:
-        repost(urls)
-    else:
-        print("該当投稿なし")
+    for u in urls:
+        # 子投稿を作成して、検索結果の URL を投稿
+        requests.post(
+            f"{base_url}/api/v4/posts",
+            headers={  
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                },        
+            json={
+                "channel_id": channel_id,
+                "message": u,
+                "root_id": parent_id
+                }
+            )
 
-if __name__ == "__main__":
-    main()
+    # Mattermost に検索結果を投稿
+    return jsonify({
+        "response_type": "ephemeral",
+        "text": "post created"})
+
+if __name__ == "__main__":   
+     app.run(port=5000, debug=True)
