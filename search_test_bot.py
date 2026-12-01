@@ -38,7 +38,7 @@ def search_posts():
     parent_post = parent_res.json()
     parent_id = parent_post["id"]
 
-    #time.sleep(10)# デバッグ用の遅延
+    time.sleep(10)# デバッグ用の遅延
 
     url = f"{base_url}/api/v4/teams/{team_id}/posts/search"
 
